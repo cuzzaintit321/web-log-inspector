@@ -91,3 +91,9 @@ bash publish.sh
 ```
 
 This creates **public** repository `cuzzaintit321/web-log-inspector`, sets its description, and pushes the source, fictional samples, tests, and CI workflow. It stops when the remote repository or a local Git checkout already exists. Review any partial publication before retrying. No software license has been chosen on your behalf.
+
+## Commercial Licensing
+
+Original proprietary material is reserved to Jason Paul Edwards. Commercial use, redistribution, resale and white-label licensing require prior written authorization and agreed licensing fees, except where existing licenses, applicable law or GitHub terms permit otherwise. Third-party materials retain their respective licenses.
+
+For pricing and licensing inquiries, visit [jasonpauledwards.com](https://jasonpauledwards.com/). See [LICENSE](LICENSE) for applicable terms.
