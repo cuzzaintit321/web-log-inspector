@@ -1,9 +1,23 @@
 # Web Log Inspector
 
+[![Automated checks](https://github.com/cuzzaintit321/web-log-inspector/actions/workflows/checks.yml/badge.svg)](https://github.com/cuzzaintit321/web-log-inspector/actions/workflows/checks.yml)
+
 ![web-log-inspector project banner](docs/project-banner.webp)
 
 A **JavaScript / Node.js** command-line tool that turns HTTP request logs into an error summary, route rankings, response-time statistics, and a self-contained HTML report. No npm dependencies, external services, or network requests.
 
+
+## Engineering overview
+
+An offline data analysis pipeline that parses HTTP access records, aggregates route-level errors and latency, and serializes results as JSON or self-contained HTML. Percentiles describe the observed dataset; small samples and malformed input require careful interpretation.
+
+**Source map**
+
+- [`cli.js`](cli.js) — Command-line interface.
+- [`analyzer.js`](analyzer.js) — Aggregation logic.
+- [`report.js`](report.js) — HTML reporting.
+- [`samples`](samples) — Fictional input.
+- [`test`](test) — Regression suite.
 
 ## Run the sample
 
