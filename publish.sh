@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd -- "$(dirname -- "$0")"
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")" || exit 1
+for cmd in git gh; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "Missing required command: $cmd" >&2
+    exit 1
+  fi
+done
 gh auth status
 gh auth setup-git
 if [[ -e .git ]]; then echo 'Git checkout exists; review it before publishing manually.'; exit 1; fi

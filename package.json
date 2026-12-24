@@ -2,8 +2,25 @@
   "name": "web-log-inspector",
   "version": "1.0.0",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "description": "Dependency-free Node.js CLI for HTTP log analysis and offline HTML reports",
   "type": "module",
-  "engines": { "node": ">=20" },
-  "scripts": { "test": "node --test", "demo": "node cli.js samples/access.jsonl" }
+  "bin": {
+    "web-log-inspector": "./cli.js"
+  },
+  "files": [
+    "cli.js",
+    "analyzer.js",
+    "report.js",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check cli.js analyzer.js report.js test/analyzer.test.js",
+    "demo": "node cli.js samples/access.jsonl"
+  }
 }

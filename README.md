@@ -1,21 +1,36 @@
 # Web Log Inspector
 
+[![checks](https://github.com/cuzzaintit321/web-log-inspector/actions/workflows/checks.yml/badge.svg)](https://github.com/cuzzaintit321/web-log-inspector/actions/workflows/checks.yml)
+
 ![web-log-inspector project banner](docs/project-banner.webp)
 
 A **JavaScript / Node.js** command-line tool that turns HTTP request logs into an error summary, route rankings, response-time statistics, and a self-contained HTML report. No npm dependencies, external services, or network requests.
 
+## Engineering overview
+
+An offline analysis pipeline that validates and streams HTTP access records, aggregates route-level errors and latency percentiles without external packages, and writes JSON or self-contained HTML reports atomically. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for data flow and security boundaries.
+
+**Source map**
+
+- [`cli.js`](cli.js) — CLI argument validation, pre-flight checks, atomic report publication, and signal/pipe handling.
+- [`analyzer.js`](analyzer.js) — Bounded streaming file reader, JSONL/combined parser, and `Analyzer` aggregation engine.
+- [`report.js`](report.js) — HTML escaping, strict CSP header generation, and offline HTML report renderer.
+- [`samples/`](samples) — Fictional JSONL, combined log, and demo HTML report fixtures.
+- [`test/analyzer.test.js`](test/analyzer.test.js) — Automated unit, security, and CLI integration tests (`node --test`).
 
 ## Run the sample
 
 Requires Node.js 20 or newer. No `npm install` is needed.
 
 ```bash
+node cli.js --help
+node cli.js --version
 node cli.js samples/access.jsonl
 mkdir -p reports
 node cli.js samples/access.jsonl --html reports/demo.html --json reports/demo.json
 ```
 
-Open `reports/demo.html` in your browser. The report contains embedded CSS, no JavaScript, and no remote assets. It can also be printed using the browser's print command.
+Open `reports/demo.html` in your browser. The report contains embedded CSS, no JavaScript, a strict Content Security Policy (`default-src 'none'`, `script-src 'none'`, SHA-256 style hash), and no remote assets. It can also be printed using the browser's print command.
 
 The fictional JSONL sample contains **10 requests, one 4xx, two 5xx, a 30% combined error rate, p50 22 ms, and p95 940 ms**. The 95th percentile of only ten samples is the largest sample under the documented nearest-rank method; it should not be mistaken for a stable production latency estimate.
 
@@ -27,7 +42,7 @@ JSON Lines: one object per line, with the following fields:
 {"method":"GET","path":"/api/health","status":200,"duration_ms":14.5}
 ```
 
-`method`, `path`, and numeric `status` are required. `duration_ms` is optional and must be a finite nonnegative number no greater than one day in milliseconds. Only origin-form paths beginning with `/` are accepted. Paths may contain query strings or fragments, which are removed before aggregation. Methods must be uppercase ASCII letters. Statuses must be integers between 100 and 599.
+`method`, `path`, and numeric `status` are required. `duration_ms` is optional and must be a finite nonnegative number no greater than one day in milliseconds (`86400000`). Only origin-form paths beginning with `/` (up to `2048` characters, free of ASCII/C1 control characters and Unicode bidi controls) are accepted. Paths may contain query strings or fragments, which are removed before aggregation. Methods must be 1–16 uppercase ASCII letters. Statuses must be integers between 100 and 599.
 
 Nginx/Apache **combined access logs** are also accepted:
 
@@ -52,45 +67,52 @@ This parser supports the conventional quoted request, status, byte count, referr
 
 Percentiles use exact nearest rank, not interpolation. All timing samples are retained for sorting. Route counts are capped at 10,000 distinct method/path keys; additional distinct routes are grouped into `(other routes)`. Reports show the top 15 routes in each ranking, while the terminal shows the top five. Numeric IDs in paths are not normalized into route templates.
 
-Input is read line by line, with a regular-file size cap of 100 MiB and a post-read line-length cap of 1 MiB. Memory depends on the longest line, timing samples, and distinct routes; this is not a constant-memory analyzer or a hostile-input sandbox. Do not use it for untrusted multi-gigabyte logs.
+Input logs must be regular files (symlinks, directories, FIFOs, and device files are rejected via `lstat` + `O_NOFOLLOW` + `fstat`) no larger than 100 MiB, streamed in 64 KiB chunks with a bounded 1 MiB per-line limit. Oversized lines are discarded while streaming and counted as invalid without buffering unbounded memory. Memory depends on timing samples and distinct routes; this is not a constant-memory analyzer for multi-gigabyte datasets.
 
 ## Output files and exit codes
 
-Output files are created with private permissions and never overwritten. Create their parent folders first and choose new filenames for repeat reports. JSON is written before HTML if both are requested; a later write failure can leave the earlier report in place.
+Output files are created with private `0o600` permissions via `mkdtemp` staging, `fsync`, and atomic `link(2)` and never overwrite existing files or symlinks. Pre-flight checks validate `--json` and `--html` paths before analysis, and multi-file failures roll back partial output. Create parent folders first and choose new filenames for repeat reports.
 
 ```bash
 node cli.js samples/access.jsonl --fail-on-errors
 ```
 
-- **0:** valid records analyzed; malformed lines can still be present and are counted.
+- **0:** valid records analyzed (or `--help` / `--version` printed, or clean `EPIPE` pipe termination). Malformed lines may still be present and are counted.
 - **1:** analysis succeeded, but `--fail-on-errors` detected any 4xx/5xx responses. Requested reports are still written.
-- **2:** invalid arguments, file/format failure, no valid records, or output conflict.
+- **2:** invalid arguments, symlink/non-regular/oversized input, format failure, no valid records, or output path conflict.
 
-## Privacy and interpretation
+## Privacy and security
 
 The tool does not retain client IPs, user agents, request bodies, or query strings. However, **route paths can contain account IDs, emails, or other private data**. Reports are not automatically anonymized. Inspect outputs before sharing; never commit real access logs or reports containing customer data. The ignored `logs/` and `reports/` folders are intended for local files.
 
-The report HTML escapes route text, preventing it from becoming active markup. No findings are transmitted anywhere by the analyzer. A high error rate is evidence about the supplied records, not a root-cause diagnosis or proof of an outage.
+The report HTML escapes all dynamic values (`&`, `<`, `>`, `"`, `'`, `` ` ``), validates numeric fields, includes `referrer: no-referrer`, and enforces a strict Content Security Policy (`default-src 'none'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';` with a SHA-256 hash for the embedded stylesheet). No findings are transmitted anywhere by the analyzer. See [SECURITY.md](SECURITY.md) for the full threat model and vulnerability reporting guidance.
 
-## Tests
+## Tests and checks
 
 ```bash
-node --test
+npm run check
+npm test
+bash -n publish.sh
 ```
 
-Nine tests cover query stripping, error aggregation, combined logs without timing, percentile math, input validation, HTML escaping, streaming file analysis, CLI output/overwrite behavior, failure exit codes, and invalid input. CI runs them on Node.js 20 and 22. Workflow configuration is included; inspect the Actions tab after publishing to confirm its result.
+13 tests in [`test/analyzer.test.js`](test/analyzer.test.js) cover query stripping, error aggregation, combined logs without timing, percentile math and bounds, prototype-pollution key safety, ReDoS/oversized-line guards, input symlink/device/100 MiB enforcement, HTML escaping and SHA-256 CSP enforcement, bounded chunked streaming with CRLF/UTF-8, atomic `0o600` report generation, CLI argument validation (`--help`, `--version`, `--fail-on-errors`, overwrite/symlink refusal), and `EPIPE` broken-pipe handling. CI runs syntax checks, `shellcheck`, tests, and CLI artifact verification on Node.js 20 and 22.
 
-No visual browser layout check was completed in the preparation environment because a Chromium executable was unavailable. HTML content and escaping are tested, but responsive rendering still needs browser review.
+No automated visual browser layout check was run in headless CI; HTML structure, escaping, and CSP directives are tested programmatically.
+
+## Additional documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Security Policy](SECURITY.md)
+- [Contributing Guide](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)
 
 ## Publish
 
-With the GitHub CLI signed in, run:
+With the GitHub CLI signed in, [`publish.sh`](publish.sh) bootstraps a fresh repository if neither `.git` nor the remote GitHub repository exists:
 
 ```bash
 bash publish.sh
 ```
-
-This creates **public** repository `cuzzaintit321/web-log-inspector`, sets its description, and pushes the source, fictional samples, tests, and CI workflow. It stops when the remote repository or a local Git checkout already exists. Review any partial publication before retrying. No software license has been chosen on your behalf.
 
 ## Commercial Licensing
 
