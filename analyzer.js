@@ -17,10 +17,10 @@ function compareStrings(a, b) {
 
 export function parseLine(line) {
   if (typeof line !== 'string') throw TypeError('Log line must be a string');
-  if (line.length > MAX_LINE_BYTES || Buffer.byteLength(line, 'utf8') > MAX_LINE_BYTES) {
+  const normalized = line.endsWith('\r') ? line.slice(0, -1) : line;
+  if (normalized.length > MAX_LINE_BYTES || Buffer.byteLength(normalized, 'utf8') > MAX_LINE_BYTES) {
     throw Error('Line exceeds maximum supported length');
   }
-  const normalized = line.endsWith('\r') ? line.slice(0, -1) : line;
 
   let item;
   if (normalized.trimStart().startsWith('{')) {
@@ -222,7 +222,8 @@ export async function analyzeFile(filePath) {
         if (newlineIndex === -1) {
           const tail = chunk.subarray(offset);
           if (!skippingOversizedLine) {
-            if (pendingBytes + tail.length > MAX_LINE_BYTES) {
+            // Keep at most one extra byte for a possible CRLF terminator.
+            if (pendingBytes + tail.length > MAX_LINE_BYTES + 1) {
               skippingOversizedLine = true;
               pendingChunks = [];
               pendingBytes = 0;
@@ -242,10 +243,9 @@ export async function analyzeFile(filePath) {
           pendingBytes = 0;
         } else {
           // Allow a single trailing CR on CRLF lines at the byte limit.
-          const effectiveBytes =
-            segment.length > 0 && segment[segment.length - 1] === 0x0d
-              ? pendingBytes + segment.length - 1
-              : pendingBytes + segment.length;
+          const finalChunk = segment.length > 0 ? segment : pendingChunks.at(-1);
+          const trailingCR = finalChunk?.at(-1) === 0x0d;
+          const effectiveBytes = pendingBytes + segment.length - (trailingCR ? 1 : 0);
           if (effectiveBytes > MAX_LINE_BYTES) {
             analyzer.invalid++;
           } else if (pendingChunks.length === 0) {
