@@ -331,3 +331,25 @@ test('CLI handles broken stdout pipes (EPIPE) without crashing', async () => {
   assert.equal(code, 0, stderr);
   assert.equal(stderr, '');
 });
+
+test('line byte limit excludes a single CRLF terminator at chunk boundaries', async () => {
+  const base = record();
+  const exact = base + ' '.repeat(MAX_LINE_BYTES - Buffer.byteLength(base));
+  assert.equal(parseLine(exact + '\r').status, 200);
+  assert.throws(() => parseLine(exact + ' ' + '\r'), /maximum supported length/);
+  const directory = await mkdtemp(join(tmpdir(), 'logs-limit-'));
+  try {
+    const filePath = join(directory, 'input.jsonl');
+    for (const prefix of ['', '\n'.repeat(65535), '\n'.repeat(65534)]) {
+      await writeFile(filePath, prefix + exact + '\r\n' + exact + ' \r\n' + exact + '\n' + record() + '\n');
+      const result = await analyzeFile(filePath);
+      assert.equal(result.requests, 3);
+      assert.equal(result.invalid_lines, 1);
+      assert.equal(result.blank_lines, prefix.length);
+    }
+    await writeFile(filePath, exact + '\r');
+    assert.equal((await analyzeFile(filePath)).requests, 1);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
